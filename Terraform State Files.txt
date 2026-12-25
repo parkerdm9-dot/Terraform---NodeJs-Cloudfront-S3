@@ -1,0 +1,16 @@
+terraform {
+    backend "s3" {
+        bucket = "teflon-terra-state"
+        key = "Global/s3/terraform.tf.state"
+        region = "us-east-2"
+        use_lockfile = true
+    }
+}
+
+# Better Collaboration
+ 
+# Security
+
+# State Locking
+
+# Recovery

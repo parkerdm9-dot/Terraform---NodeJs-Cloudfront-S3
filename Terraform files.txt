@@ -1,0 +1,114 @@
+provider "aws" {
+  region = "us-east-2"
+}
+
+resource "aws_s3_bucket" "example" {
+  bucket = "my-resume-aws-cloud99"
+
+  tags = {
+    Name        = "My-Resume-bucket"
+    Environment = "Dev"
+  }
+}
+
+# Keep bucket private; CloudFront OAC handles secure access
+resource "aws_s3_bucket_public_access_block" "bucket-access" {
+  bucket = aws_s3_bucket.example.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_cloudfront_origin_access_control" "origin-control" {
+  name                              = "origin"
+  description                       = "origin policy for s3"
+  origin_access_control_origin_type = "s3"
+  signing_behavior                  = "always"
+  signing_protocol                  = "sigv4"
+}
+
+resource "aws_cloudfront_distribution" "teflon-main" {
+  enabled             = true
+  default_root_object = "index.html"
+
+  origin {
+    domain_name              = aws_s3_bucket.example.bucket_regional_domain_name
+    origin_id                = "app-s3-origin"
+    origin_access_control_id = aws_cloudfront_origin_access_control.origin-control.id
+  }
+
+  default_cache_behavior {
+    target_origin_id       = "app-s3-origin"
+    viewer_protocol_policy = "redirect-to-https"
+
+    allowed_methods = ["GET", "HEAD"]
+    cached_methods  = ["GET", "HEAD"]
+
+    # AWS Managed "CachingOptimized" policy ID
+    cache_policy_id = "658327ea-f89d-4fab-a63d-7e88639e58f6"
+  }
+
+  restrictions {
+    geo_restriction {
+      restriction_type = "none"
+    }
+  }
+
+  viewer_certificate {
+    cloudfront_default_certificate = true
+  }
+}
+
+# Bucket policy allowing only this CloudFront distribution to read objects
+data "aws_iam_policy_document" "cdn_oac_policy" {
+  statement {
+    sid    = "AllowCloudFrontServicePrincipalReadOnly"
+    effect = "Allow"
+
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"] # Remove https:// and use https://amazonaws.com
+    }
+
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.example.arn}/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values   = [aws_cloudfront_distribution.teflon-main.arn]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "cdn_read" {
+  bucket = aws_s3_bucket.example.id
+  policy = data.aws_iam_policy_document.cdn_oac_policy.json
+}
+
+# CloudFront cache invalidation action
+action "aws_cloudfront_create_invalidation" "main-invalid" {
+  config {
+    distribution_id = aws_cloudfront_distribution.teflon-main.id
+    paths           = ["/*"]
+  }
+}
+
+resource "terraform_data" "main-date" {
+  input = "trigger-invalidation"
+
+  lifecycle {
+    action_trigger {
+      events  = [after_create, after_update]
+      actions = [action.aws_cloudfront_create_invalidation.main-invalid]
+    }
+  }
+}
+
+output "cloudfront_url" {
+  description = "The domain name of the CloudFront distribution"
+  value       = "https://${aws_cloudfront_distribution.teflon-main.domain_name}"
+}
+
