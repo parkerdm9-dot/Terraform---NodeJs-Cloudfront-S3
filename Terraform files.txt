@@ -11,8 +11,7 @@ resource "aws_s3_bucket" "example" {
   }
 }
 
-# Keep bucket private; CloudFront OAC handles secure access
-resource "aws_s3_bucket_public_access_block" "bucket-access" {
+resource "aws_s3_bucket_public_access_block" "public_access" {
   bucket = aws_s3_bucket.example.id
 
   block_public_acls       = true
@@ -111,4 +110,3 @@ output "cloudfront_url" {
   description = "The domain name of the CloudFront distribution"
   value       = "https://${aws_cloudfront_distribution.teflon-main.domain_name}"
 }
-
